@@ -74,6 +74,7 @@ Use `idf.py menuconfig` under **Component config > WiFi Provisioner** to set def
 - Maximum STA retry count
 - Portal HTTP port
 - Page title, portal header/subheader, connected header/subheader, footer
+- Replacement HTML file for the `/` HTTP route.
 
 Or configure at runtime via `wifi_prov_config_t`:
 
@@ -94,6 +95,9 @@ config.connected_header    = "Done!";
 config.connected_subheader = "Your device is now connected.";
 config.page_footer         = "&copy; 2026 My Company";
 ```
+
+The replacement of the HTML file can not be done at runtime, because it is included at compliation
+and hence need to be set via `idf.py menuconfig`.
 
 ## API Reference
 

@@ -1,5 +1,4 @@
 menu "WiFi Provisioner"
-
     config WIFI_PROV_AP_SSID
         string "Default AP SSID"
         default "ESP-Provision"
@@ -86,5 +85,12 @@ menu "WiFi Provisioner"
         help
             Footer text shown at the bottom of both pages.
             Supports HTML entities.
+
+    config WIFI_PROV_ROOT_HTML_FILE
+        string "Root HTML file"
+        default ""
+        help
+            Overrides the HTML code served for the root URL.
+            The URL is relative to the directory of project using the esp-idf-wifi-procisioner component.
 
 endmenu
