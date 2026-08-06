@@ -76,7 +76,7 @@ esp_err_t wifi_prov_init(void)
     return ESP_OK;
 }
 
-esp_err_t wifi_prov_start(const wifi_prov_config_t *config)
+esp_err_t wifi_prov_start_with_save_callback(const wifi_prov_config_t *config, void (*callback)(char buffer[], int size))
 {
     ESP_ERROR_CHECK(wifi_prov_init());
 
@@ -128,13 +128,18 @@ esp_err_t wifi_prov_start(const wifi_prov_config_t *config)
 
     wifi_ap_start(&s_config);
     dns_server_start();
-    http_server_start(s_config.http_port, &s_config);
+    http_server_start(s_config.http_port, &s_config, callback);
 
     if (s_config.on_portal_start) {
         s_config.on_portal_start();
     }
 
     return ESP_OK;
+}
+
+esp_err_t wifi_prov_start(const wifi_prov_config_t *config)
+{
+    return wifi_prov_start_with_save_callback(config, NULL);
 }
 
 esp_err_t wifi_prov_stop(void)

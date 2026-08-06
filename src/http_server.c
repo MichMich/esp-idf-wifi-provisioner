@@ -9,6 +9,7 @@
 #include "esp_wifi.h"
 #include "esp_http_server.h"
 #include "esp_event.h"
+#include "sdkconfig.h"
 
 #include <stdlib.h>
 
@@ -16,6 +17,8 @@ static const char *TAG = "wifi_prov_http";
 
 static httpd_handle_t s_server = NULL;
 static const wifi_prov_config_t *s_page_config = NULL;
+
+static void (*s_save_callback)(char buffer[], int size) = NULL;
 
 /* ── Event posted when the user submits credentials ─────────────────── */
 
@@ -176,7 +179,7 @@ static esp_err_t scan_handler(httpd_req_t *req)
 
 static esp_err_t save_handler(httpd_req_t *req)
 {
-    char buf[256];
+    char buf[CONFIG_WIFI_PROV_SAVE_BUFFER_SIZE];
     int received = httpd_req_recv(req, buf, sizeof(buf) - 1);
     if (received <= 0) {
         httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "No data");
@@ -217,6 +220,9 @@ static esp_err_t save_handler(httpd_req_t *req)
     httpd_resp_set_type(req, "application/json");
 
     if (err == ESP_OK) {
+        if(s_save_callback != NULL) {
+            s_save_callback(buf, CONFIG_WIFI_PROV_SAVE_BUFFER_SIZE);
+        }
         nvs_store_save(creds.ssid, creds.password);
         httpd_resp_send(req, "{\"success\":true}", HTTPD_RESP_USE_STRLEN);
 
@@ -240,12 +246,13 @@ static esp_err_t redirect_handler(httpd_req_t *req)
 
 /* ── Start / Stop ───────────────────────────────────────────────────── */
 
-esp_err_t http_server_start(uint16_t port, const wifi_prov_config_t *page_config)
+esp_err_t http_server_start(uint16_t port, const wifi_prov_config_t *page_config, void (*save_callback)(char buffer[], int size))
 {
     if (s_server) {
         return ESP_ERR_INVALID_STATE;
     }
 
+    s_save_callback = save_callback;
     s_page_config = page_config;
 
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
@@ -308,6 +315,7 @@ esp_err_t http_server_stop(void)
     }
     esp_err_t err = httpd_stop(s_server);
     s_server = NULL;
+    s_save_callback = NULL;
     ESP_LOGI(TAG, "HTTP server stopped");
     return err;
 }

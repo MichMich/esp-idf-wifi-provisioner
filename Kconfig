@@ -93,4 +93,11 @@ menu "WiFi Provisioner"
             Overrides the HTML code served for the root URL.
             The URL is relative to the directory of project using the esp-idf-wifi-procisioner component.
 
+    config WIFI_PROV_SAVE_BUFFER_SIZE
+        int "Size of the buffer for used to save the root page form"
+        default 256
+        help
+            Size of the buffer used to get the values from the HTTP header of the `/save` endpoint.
+            This might need adjustment if you add you own fields to the form and handle them via the save callback.
+
 endmenu

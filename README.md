@@ -74,7 +74,8 @@ Use `idf.py menuconfig` under **Component config > WiFi Provisioner** to set def
 - Maximum STA retry count
 - Portal HTTP port
 - Page title, portal header/subheader, connected header/subheader, footer
-- Replacement HTML file for the `/` HTTP route.
+- Replacement HTML file for the `/` HTTP route
+- Size of the buffer used to receive data from the FORM of the root page
 
 Or configure at runtime via `wifi_prov_config_t`:
 
@@ -105,6 +106,7 @@ and hence need to be set via `idf.py menuconfig`.
 |---|---|
 | `wifi_prov_init()` | Initialise NVS, netif and the default event loop (called automatically) |
 | `wifi_prov_start(config)` | Start the connect-or-provision flow |
+| `wifi_prov_start_with_save_callback(config, callback)` | Start the connect-or-provision flow, with a callback on POST to `/save` |
 | `wifi_prov_stop()` | Tear down AP, HTTP server, and DNS server |
 | `wifi_prov_wait_for_connection(timeout)` | Block until STA is connected |
 | `wifi_prov_erase_credentials()` | Clear stored SSID/password from NVS |

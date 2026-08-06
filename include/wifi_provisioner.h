@@ -81,6 +81,16 @@ esp_err_t wifi_prov_init(void);
 esp_err_t wifi_prov_start(const wifi_prov_config_t *config);
 
 /**
+ * Start the WiFi provisioner.
+ *
+ * Calls wifi_prov_init() automatically if not already done.
+ * Reads stored credentials from NVS and attempts to connect.
+ * Falls back to AP + captive portal on failure.
+ * Calls a callback function when information are savec on the root form.
+ */
+esp_err_t wifi_prov_start_with_save_callback(const wifi_prov_config_t *config, void (*callback)(char buffer[], int size));
+
+/**
  * Stop the WiFi provisioner and release all resources.
  */
 esp_err_t wifi_prov_stop(void);
