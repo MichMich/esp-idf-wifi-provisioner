@@ -13,6 +13,7 @@
 #include "esp_wifi_types.h"
 #include "esp_netif.h"
 #include "esp_log.h"
+#include "sdkconfig.h"
 
 #include <string.h>
 
@@ -41,5 +42,5 @@ esp_err_t dns_server_stop(void);
 
 /* ── HTTP server ────────────────────────────────────────────────────── */
 
-esp_err_t http_server_start(uint16_t port, const wifi_prov_config_t *config);
+esp_err_t http_server_start(uint16_t port, const wifi_prov_config_t *page_config, void (*save_callback)(char buffer[], int size));
 esp_err_t http_server_stop(void);

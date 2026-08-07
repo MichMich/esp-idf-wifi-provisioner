@@ -275,7 +275,7 @@
 				fetch('/save', {
 					method: 'POST',
 					headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-					body: 'ssid=' + encodeURIComponent(document.getElementById('s').value) + '&password=' + encodeURIComponent(document.getElementById('p').value),
+					body: new URLSearchParams(new FormData(e.target)),
 				})
 					.then((r) => r.json())
 					.then((d) => {
