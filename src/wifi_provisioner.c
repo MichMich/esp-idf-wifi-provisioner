@@ -78,6 +78,26 @@ esp_err_t wifi_prov_init(void)
 
 esp_err_t wifi_prov_start(const wifi_prov_config_t *config)
 {
+    if (!config || config->field_count > WIFI_PROV_MAX_FIELDS ||
+        (config->field_count && (!config->fields || !config->save_fields))) return ESP_ERR_INVALID_ARG;
+    for (size_t i = 0; i < config->field_count; i++) {
+        const wifi_prov_field_t *field = &config->fields[i];
+        if (!field->name || !field->label || !field->name[0] || strlen(field->name) > 24 ||
+            strspn(field->name, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-") != strlen(field->name) ||
+            strcmp(field->name, "ssid") == 0 || strcmp(field->name, "password") == 0 ||
+            (field->choices && !field->choice_count) || (!field->choices && field->choice_count) ||
+            (field->integer && (field->choices || field->min > field->max))) {
+            return ESP_ERR_INVALID_ARG;
+        }
+        for (size_t j = 0; j < i; j++) {
+            if (strcmp(field->name, config->fields[j].name) == 0) return ESP_ERR_INVALID_ARG;
+        }
+        for (size_t j = 0; j < field->choice_count; j++) {
+            if (!field->choices[j] || !field->choices[j][0] ||
+                strlen(field->choices[j]) > WIFI_PROV_FIELD_VALUE_MAX) return ESP_ERR_INVALID_ARG;
+        }
+    }
+
     ESP_ERROR_CHECK(wifi_prov_init());
 
     s_config = *config;
@@ -95,7 +115,7 @@ esp_err_t wifi_prov_start(const wifi_prov_config_t *config)
     esp_err_t err = nvs_store_load(ssid, sizeof(ssid),
                                    password, sizeof(password));
 
-    if (err == ESP_OK && ssid[0] != '\0') {
+    if (!s_config.force_portal && err == ESP_OK && ssid[0] != '\0') {
         ESP_LOGI(TAG, "Found stored credentials, attempting STA connection …");
 
         s_sta_netif = esp_netif_create_default_wifi_sta();

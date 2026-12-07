@@ -53,7 +53,7 @@
 				font-size: 0.9em;
 				color: #64748b;
 			}
-			input[type='text'] {
+			input[type='text'], input[type='number'], select {
 				width: 100%;
 				box-sizing: border-box;
 				padding: 10px;
@@ -186,6 +186,7 @@
 					<input type="text" id="s" name="ssid" required maxlength="32" autocomplete="off" />
 					<label for="p">Password</label>
 					<input type="text" id="p" name="password" maxlength="64" autocomplete="off" />
+					<div id="extra-fields"></div>
 					<div id="err" class="error" style="display: none"></div>
 					<button type="submit" id="btn">Connect</button>
 				</form>
@@ -227,6 +228,35 @@
 				.then((r) => r.json())
 				.then((c) => {
 					cfg = c
+					var extraFields = document.getElementById('extra-fields')
+					var fields = cfg.fields || []
+					fields.forEach((field) => {
+						var label = document.createElement('label')
+						label.htmlFor = 'field-' + field.name
+						label.textContent = field.label
+						var input
+						if (field.choices.length) {
+							input = document.createElement('select')
+							input.add(new Option('Choose…', ''))
+							field.choices.forEach((value) => input.add(new Option(value, value)))
+						} else {
+							input = document.createElement('input')
+							if (field.integer) {
+								input.type = 'number'
+								input.min = field.min
+								input.max = field.max
+								input.step = 1
+							} else {
+								input.type = 'text'
+								input.maxLength = 64
+							}
+						}
+						input.id = label.htmlFor
+						input.name = field.name
+						input.required = field.required
+						input.value = field.value
+						extraFields.append(label, input)
+					})
 					document.title = cfg.title
 					document.getElementById('hdr').textContent = cfg.portal_header
 					if (cfg.portal_subheader) {
@@ -275,7 +305,7 @@
 				fetch('/save', {
 					method: 'POST',
 					headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-					body: 'ssid=' + encodeURIComponent(document.getElementById('s').value) + '&password=' + encodeURIComponent(document.getElementById('p').value),
+					body: new URLSearchParams(new FormData(e.target)).toString(),
 				})
 					.then((r) => r.json())
 					.then((d) => {
@@ -293,7 +323,7 @@
 								doneSub.remove()
 							}
 						} else {
-							err.textContent = 'Connection failed. Please check your credentials and try again.'
+							err.textContent = d.error || 'Connection failed. Please check your credentials and try again.'
 							err.style.display = ''
 							btn.disabled = false
 							btn.textContent = 'Connect'

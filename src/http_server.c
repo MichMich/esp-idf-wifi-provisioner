@@ -11,6 +11,7 @@
 #include "esp_event.h"
 
 #include <stdlib.h>
+#include <errno.h>
 
 static const char *TAG = "wifi_prov_http";
 
@@ -46,49 +47,91 @@ static int hex_val(char c)
     return -1;
 }
 
-static void url_decode(char *dst, size_t dst_len, const char *src, size_t src_len)
+static esp_err_t form_value(const char *body, const char *key, char *out, size_t capacity)
 {
-    size_t di = 0;
-    for (size_t si = 0; si < src_len && di < dst_len - 1; si++) {
-        if (src[si] == '+') {
-            dst[di++] = ' ';
-        } else if (src[si] == '%' && si + 2 < src_len) {
-            int hi = hex_val(src[si + 1]);
-            int lo = hex_val(src[si + 2]);
-            if (hi >= 0 && lo >= 0) {
-                dst[di++] = (char)((hi << 4) | lo);
-                si += 2;
-            } else {
-                dst[di++] = src[si];
-            }
-        } else {
-            dst[di++] = src[si];
+    char encoded[3 * WIFI_PROV_FIELD_VALUE_MAX + 1];
+    out[0] = '\0';
+    esp_err_t result = httpd_query_key_value(body, key, encoded, sizeof(encoded));
+    if (result != ESP_OK) return result;
+
+    size_t written = 0;
+    for (const char *cursor = encoded; *cursor; ++cursor) {
+        char byte = *cursor;
+        if (byte == '+') {
+            byte = ' ';
+        } else if (byte == '%') {
+            if (!cursor[1] || !cursor[2]) return ESP_ERR_INVALID_ARG;
+            int hi = hex_val(cursor[1]);
+            int lo = hex_val(cursor[2]);
+            if (hi < 0 || lo < 0) return ESP_ERR_INVALID_ARG;
+            byte = (char)((hi << 4) | lo);
+            cursor += 2;
         }
+        if (!byte || written >= capacity - 1) return ESP_ERR_INVALID_ARG;
+        out[written++] = byte;
     }
-    dst[di] = '\0';
+    out[written] = '\0';
+    return ESP_OK;
 }
 
-/* ── Handlers ───────────────────────────────────────────────────────── */
+static void json_string(httpd_req_t *req, const char *value)
+{
+    if (!value) value = "";
+    httpd_resp_sendstr_chunk(req, "\"");
+    const char *start = value;
+    for (const char *cursor = value; *cursor; ++cursor) {
+        unsigned char byte = (unsigned char)*cursor;
+        if (byte >= 32 && byte != '"' && byte != '\\') continue;
+        if (cursor > start) httpd_resp_send_chunk(req, start, cursor - start);
+        char escaped[7];
+        snprintf(escaped, sizeof(escaped), "\\u%04x", (unsigned)byte);
+        httpd_resp_sendstr_chunk(req, escaped);
+        start = cursor + 1;
+    }
+    if (*start) httpd_resp_sendstr_chunk(req, start);
+    httpd_resp_sendstr_chunk(req, "\"");
+}
 
 static esp_err_t config_handler(httpd_req_t *req)
 {
-    char json[512];
-    snprintf(json, sizeof(json),
-             "{\"title\":\"%s\","
-             "\"portal_header\":\"%s\","
-             "\"portal_subheader\":\"%s\","
-             "\"connected_header\":\"%s\","
-             "\"connected_subheader\":\"%s\","
-             "\"footer\":\"%s\"}",
-             s_page_config->page_title,
-             s_page_config->portal_header,
-             s_page_config->portal_subheader,
-             s_page_config->connected_header,
-             s_page_config->connected_subheader,
-             s_page_config->page_footer);
-
     httpd_resp_set_type(req, "application/json");
-    return httpd_resp_send(req, json, HTTPD_RESP_USE_STRLEN);
+    const char *const keys[] = {
+        "{\"title\":", ",\"portal_header\":", ",\"portal_subheader\":",
+        ",\"connected_header\":", ",\"connected_subheader\":", ",\"footer\":",
+    };
+    const char *const values[] = {
+        s_page_config->page_title, s_page_config->portal_header, s_page_config->portal_subheader,
+        s_page_config->connected_header, s_page_config->connected_subheader, s_page_config->page_footer,
+    };
+    for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); ++i) {
+        httpd_resp_sendstr_chunk(req, keys[i]);
+        json_string(req, values[i]);
+    }
+    httpd_resp_sendstr_chunk(req, ",\"fields\":[");
+    for (size_t i = 0; i < s_page_config->field_count; ++i) {
+        const wifi_prov_field_t *field = &s_page_config->fields[i];
+        if (i) httpd_resp_sendstr_chunk(req, ",");
+        httpd_resp_sendstr_chunk(req, "{\"name\":");
+        json_string(req, field->name);
+        httpd_resp_sendstr_chunk(req, ",\"label\":");
+        json_string(req, field->label);
+        httpd_resp_sendstr_chunk(req, ",\"value\":");
+        json_string(req, field->initial_value);
+        httpd_resp_sendstr_chunk(req, field->required ? ",\"required\":true" : ",\"required\":false");
+        if (field->integer) {
+            char limits[64];
+            snprintf(limits, sizeof(limits), ",\"integer\":true,\"min\":%d,\"max\":%d", field->min, field->max);
+            httpd_resp_sendstr_chunk(req, limits);
+        }
+        httpd_resp_sendstr_chunk(req, ",\"choices\":[");
+        for (size_t choice = 0; choice < field->choice_count; ++choice) {
+            if (choice) httpd_resp_sendstr_chunk(req, ",");
+            json_string(req, field->choices[choice]);
+        }
+        httpd_resp_sendstr_chunk(req, "]}");
+    }
+    httpd_resp_sendstr_chunk(req, "]}");
+    return httpd_resp_send_chunk(req, NULL, 0);
 }
 
 static esp_err_t root_handler(httpd_req_t *req)
@@ -176,40 +219,59 @@ static esp_err_t scan_handler(httpd_req_t *req)
 
 static esp_err_t save_handler(httpd_req_t *req)
 {
-    char buf[256];
-    int received = httpd_req_recv(req, buf, sizeof(buf) - 1);
-    if (received <= 0) {
-        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "No data");
-        return ESP_FAIL;
+    if (!req->content_len || req->content_len > 1400) {
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid form size");
     }
-    buf[received] = '\0';
+
+    char *body = malloc(req->content_len + 1);
+    if (!body) return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Out of memory");
+    size_t received = 0;
+    while (received < req->content_len) {
+        int count = httpd_req_recv(req, body + received, req->content_len - received);
+        if (count <= 0) {
+            free(body);
+            return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Could not read the form");
+        }
+        received += count;
+    }
+    body[received] = '\0';
 
     wifi_prov_creds_t creds = {0};
+    esp_err_t ssid_result = form_value(body, "ssid", creds.ssid, sizeof(creds.ssid));
+    esp_err_t pass_result = form_value(body, "password", creds.password, sizeof(creds.password));
+    bool valid = ssid_result == ESP_OK && creds.ssid[0] &&
+                 (pass_result == ESP_OK || pass_result == ESP_ERR_NOT_FOUND);
 
-    /* Parse "ssid=...&password=..." */
-    char *ssid_start = strstr(buf, "ssid=");
-    char *pass_start = strstr(buf, "password=");
-
-    if (!ssid_start) {
-        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Missing SSID");
-        return ESP_FAIL;
+    wifi_prov_field_value_t fields[WIFI_PROV_MAX_FIELDS];
+    char values[WIFI_PROV_MAX_FIELDS][WIFI_PROV_FIELD_VALUE_MAX + 1];
+    for (size_t i = 0; i < s_page_config->field_count && valid; ++i) {
+        const wifi_prov_field_t *field = &s_page_config->fields[i];
+        esp_err_t result = form_value(body, field->name, values[i], sizeof(values[i]));
+        valid = (result == ESP_OK || (result == ESP_ERR_NOT_FOUND && !field->required)) &&
+                (!field->required || values[i][0]);
+        if (valid && values[i][0] && field->integer) {
+            char *end;
+            errno = 0;
+            long number = strtol(values[i], &end, 10);
+            valid = end != values[i] && !*end && !errno && number >= field->min && number <= field->max;
+        }
+        if (valid && values[i][0] && field->choices) {
+            valid = false;
+            for (size_t choice = 0; choice < field->choice_count; ++choice) {
+                if (strcmp(values[i], field->choices[choice]) == 0) {
+                    valid = true;
+                    break;
+                }
+            }
+        }
+        fields[i] = (wifi_prov_field_value_t){ .name = field->name, .value = values[i] };
     }
-
-    ssid_start += 5; /* skip "ssid=" */
-    char *ssid_end = strchr(ssid_start, '&');
-    size_t ssid_len = ssid_end ? (size_t)(ssid_end - ssid_start)
-                               : strlen(ssid_start);
-    url_decode(creds.ssid, sizeof(creds.ssid), ssid_start, ssid_len);
-
-    if (pass_start) {
-        pass_start += 9; /* skip "password=" */
-        char *pass_end = strchr(pass_start, '&');
-        size_t pass_len = pass_end ? (size_t)(pass_end - pass_start)
-                                   : strlen(pass_start);
-        url_decode(creds.password, sizeof(creds.password), pass_start, pass_len);
+    free(body);
+    if (!valid) {
+        httpd_resp_set_type(req, "application/json");
+        httpd_resp_set_status(req, "400 Bad Request");
+        return httpd_resp_sendstr(req, "{\"success\":false,\"error\":\"Check the form fields and try again.\"}");
     }
-
-    ESP_LOGI(TAG, "Received credentials – SSID: \"%s\"", creds.ssid);
 
     /* Try connecting while keeping the AP alive */
     esp_err_t err = wifi_sta_try_connect(creds.ssid, creds.password);
@@ -217,7 +279,14 @@ static esp_err_t save_handler(httpd_req_t *req)
     httpd_resp_set_type(req, "application/json");
 
     if (err == ESP_OK) {
-        nvs_store_save(creds.ssid, creds.password);
+        if (s_page_config->field_count) {
+            err = s_page_config->save_fields(fields, s_page_config->field_count);
+        }
+        if (err == ESP_OK) err = nvs_store_save(creds.ssid, creds.password);
+        if (err != ESP_OK) {
+            esp_wifi_disconnect();
+            return httpd_resp_sendstr(req, "{\"success\":false,\"error\":\"Could not save your settings. Try again.\"}");
+        }
         httpd_resp_send(req, "{\"success\":true}", HTTPD_RESP_USE_STRLEN);
 
         /* Post event so the orchestrator can switch to STA-only mode */

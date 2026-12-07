@@ -6,6 +6,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 #include "esp_err.h"
 #include "esp_netif_types.h"
 #include "freertos/FreeRTOS.h"
@@ -23,6 +24,29 @@ typedef void (*wifi_prov_on_connected_cb_t)(void);
  * Callback fired when the captive portal AP is started.
  */
 typedef void (*wifi_prov_on_portal_start_cb_t)(void);
+
+#define WIFI_PROV_MAX_FIELDS 4
+#define WIFI_PROV_FIELD_VALUE_MAX 64
+
+typedef struct {
+    const char *name;
+    const char *label;
+    const char *const *choices;  /* NULL for a text field. */
+    size_t choice_count;
+    const char *initial_value;
+    bool required;
+    bool integer;
+    int min;
+    int max;
+} wifi_prov_field_t;
+
+typedef struct {
+    const char *name;
+    const char *value;
+} wifi_prov_field_value_t;
+
+/* Return ESP_OK after saving the submitted values. The pointers last for this call. */
+typedef esp_err_t (*wifi_prov_save_fields_cb_t)(const wifi_prov_field_value_t *values, size_t count);
 
 /**
  * Provisioner configuration.
@@ -44,6 +68,10 @@ typedef struct {
     const char *page_footer;
     wifi_prov_on_connected_cb_t    on_connected;
     wifi_prov_on_portal_start_cb_t on_portal_start;
+    const wifi_prov_field_t *fields;
+    size_t field_count;
+    wifi_prov_save_fields_cb_t save_fields;
+    bool force_portal;
 } wifi_prov_config_t;
 
 #define WIFI_PROV_DEFAULT_CONFIG() {                                        \

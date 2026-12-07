@@ -35,7 +35,7 @@ The `scan/` directory is in `.gitignore` and will not be committed.
 
 The `config/` directory contains an `index.html` with mock page configuration. When the portal page fetches `/config`, the local server resolves it to `config/index.html`.
 
-Edit `config/index.html` to change the test data:
+Edit `config/index.html` to change the test data. Add a `fields` array to preview extra setup fields.
 
 ```json
 {

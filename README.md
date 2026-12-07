@@ -95,6 +95,28 @@ config.connected_subheader = "Your device is now connected.";
 config.page_footer         = "&copy; 2026 My Company";
 ```
 
+## Extra setup fields
+
+Pass up to four entries in `config.fields` and set `config.field_count`. Each field has a unique name and a label. Use a text field, a choice list, or an integer with explicit limits.
+
+```c
+static const wifi_prov_field_t fields[] = {
+    { .name = "anchor", .label = "Anchor ID", .required = true,
+      .integer = true, .min = 1, .max = 255 },
+};
+
+wifi_prov_config_t config = WIFI_PROV_DEFAULT_CONFIG();
+config.fields = fields;
+config.field_count = sizeof(fields) / sizeof(fields[0]);
+config.save_fields = save_device_settings;
+```
+
+Implement `save_device_settings(const wifi_prov_field_value_t *values, size_t count)` and return an `esp_err_t`. The portal validates the values, joins the selected Wi-Fi network, and calls this function. The callback receives fields in configuration order. An empty optional field arrives as an empty string. Copy or save the values before the callback returns. If the callback fails, the portal stays open. Keep the field definitions and their strings valid until setup ends.
+
+Use `initial_value` to show a saved value. Use `choices` and `choice_count` for a select field. Set `force_portal` if setup must run again even when the device has stored Wi-Fi credentials.
+
+Names accept letters, digits, hyphens and underscores. The portal reserves `ssid` and `password`. Each field accepts up to 64 bytes.
+
 ## API Reference
 
 | Function | Description |
